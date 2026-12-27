@@ -3,7 +3,7 @@
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 
-const URL = process.env.URL ?? 'http://127.0.0.1:5173/';
+const URL = process.env.URL ?? 'http://127.0.0.1:5173/cursor_animation/';
 export const GPU = ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']; // without these, headless Chrome draws in software
 const [L, R, T, B] = [200, 1240, 110, 860];
 const ALL = {

@@ -1,13 +1,14 @@
-import { cleanName, COLLARS, collarOf, DEFAULT, limitName, makeLink, parseSaved, readLink, type Identity } from './identity';
+import { cleanName, COLLARS, collarOf, DEFAULT, isFriendsPage, limitName, makeLink, parseSaved, readLink, type Identity } from './identity';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const KEY = 'my-dog';
+const KEY = 'cursor-animals:dog'; // other sites on the same github.io address share this storage
 const load = () => { try { return parseSaved(localStorage.getItem(KEY)); } catch { return null; } };
 const save = (dog: Identity) => { try { localStorage.setItem(KEY, JSON.stringify(dog)); } catch { /* storage is blocked, so it lasts for this visit only */ } };
 
 const HOME_TITLE = 'A corgi that follows your cursor'; // the same as in index.html
-const isFriendsPage = () => /^\/hi(\.html)?\/?$/.test(location.pathname);
+const BASE = import.meta.env.BASE_URL;
+const visiting = () => isFriendsPage(location.pathname, BASE);
 const touch = matchMedia('(pointer: coarse)');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -39,7 +40,7 @@ export function startControls(onDog: (dog: Identity) => void) {
   function show(dog: Identity) {
     if (dog.collar !== shown.collar) swing();
     shown = dog;
-    const friends = isFriendsPage();
+    const friends = visiting();
     document.documentElement.dataset.dog = friends ? 'friend' : 'mine';
     document.documentElement.style.setProperty('--collar', collarOf(dog.collar).color);
     for (const el of document.querySelectorAll('.name')) el.textContent = dog.name;
@@ -84,7 +85,7 @@ export function startControls(onDog: (dog: Identity) => void) {
   $('rename').addEventListener('click', openNaming);
 
   $('own').addEventListener('click', () => {
-    history.replaceState(null, '', '/');
+    history.replaceState(null, '', BASE);
     document.title = HOME_TITLE;
     show(mine ?? DEFAULT);
     if (mine) $('rename').focus();
@@ -99,7 +100,7 @@ export function startControls(onDog: (dog: Identity) => void) {
   }
 
   $('share').addEventListener('click', async () => {
-    const url = makeLink(location.origin, shown);
+    const url = makeLink(location.origin + BASE, shown);
     if (touch.matches && 'share' in navigator) {
       try { return await navigator.share({ text: `Meet ${shown.name}!`, url }); } catch (e) {
         if ((e as Error).name === 'AbortError') return; // the visitor closed the sheet
@@ -116,7 +117,7 @@ export function startControls(onDog: (dog: Identity) => void) {
     }
   });
 
-  const arrive = () => { open($('buttons')); show(isFriendsPage() ? readLink(location.hash) : mine ?? DEFAULT); };
-  addEventListener('hashchange', () => { if (isFriendsPage()) arrive(); }); // another friend's link in the same tab
+  const arrive = () => { open($('buttons')); show(visiting() ? readLink(location.hash) : mine ?? DEFAULT); };
+  addEventListener('hashchange', () => { if (visiting()) arrive(); }); // another friend's link in the same tab
   arrive();
 }

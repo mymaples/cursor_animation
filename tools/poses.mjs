@@ -6,7 +6,7 @@ let errors = 0;
 async function shot(cursor, prepare, wait) {
   const page = await browser.newPage({ viewport: { width: 900, height: 700 }, deviceScaleFactor: 2 });
   page.on('console', (m) => { if (m.type() === 'error') { errors++; console.log(m.text().slice(0, 1500)); } });
-  await page.goto(process.env.URL ?? 'http://127.0.0.1:5173/');
+  await page.goto(process.env.URL ?? 'http://127.0.0.1:5173/cursor_animation/');
   await page.waitForFunction(() => window.dbg);
   await page.evaluate(prepare);
   await page.mouse.move(...cursor);

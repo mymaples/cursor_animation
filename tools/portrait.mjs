@@ -5,7 +5,7 @@ let errors = 0;
 async function look(from, to, wait) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
   page.on('console', (m) => { if (m.type() === 'error') { errors++; console.log(m.text().slice(0, 1500)); } });
-  await page.goto(process.env.URL ?? 'http://127.0.0.1:5173/');
+  await page.goto(process.env.URL ?? 'http://127.0.0.1:5173/cursor_animation/');
   await page.mouse.move(...from);
   await page.waitForFunction(() => window.dbg?.dog.state === 'sit', null, { timeout: 15000 });
   await page.waitForTimeout(700);

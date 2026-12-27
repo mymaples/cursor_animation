@@ -3,7 +3,7 @@
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 
-const URL = process.env.URL ?? 'http://127.0.0.1:5173/';
+const URL = process.env.URL ?? 'http://127.0.0.1:5173/cursor_animation/';
 mkdirSync('tools/out', { recursive: true });
 let failed = 0;
 const report = (ok, name, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${detail && `  (${detail})`}`); };

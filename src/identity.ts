@@ -33,7 +33,11 @@ export const cleanName = (typed: string) => limitName(split(typed).join('').trim
 /** Also escapes the marks that encodeURIComponent leaves alone, because chat apps use them for bold text or cut the link there. */
 const escape = (text: string) => encodeURIComponent(text).replace(/[!'()*_~]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
-export const makeLink = (origin: string, dog: Identity) => `${origin}/hi#n=${escape(dog.name)}&c=${dog.collar}`;
+/** `home` is the full address of the site, ending in a slash. */
+export const makeLink = (home: string, dog: Identity) => `${home}hi#n=${escape(dog.name)}&c=${dog.collar}`;
+
+/** Whether a path is the page that a shared link opens. `base` is the folder the site is in, such as / or /folder/. */
+export const isFriendsPage = (path: string, base: string) => path.startsWith(base) && /^hi(\.html)?\/?$/.test(path.slice(base.length));
 
 /** Reads the part of a link after #. Whatever is missing or damaged becomes the default. */
 export function readLink(hash: string): Identity {

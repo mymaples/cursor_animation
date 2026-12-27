@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanName, limitName, makeLink, parseSaved, readLink } from '../src/identity';
+import { cleanName, isFriendsPage, limitName, makeLink, parseSaved, readLink } from '../src/identity';
 
 const FAMILY = '👨‍👩‍👧‍👦'; // one visible character, 11 code units
 const SCOTLAND = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}'; // a flag built from invisible tag characters
@@ -51,16 +51,28 @@ describe('names', () => {
 
 describe('links', () => {
   it('looks like the one in the PRD', () => {
-    expect(makeLink('https://dog.example', { name: 'Mochi', collar: 'red' })).toBe('https://dog.example/hi#n=Mochi&c=red');
+    expect(makeLink('https://dog.example/', { name: 'Mochi', collar: 'red' })).toBe('https://dog.example/hi#n=Mochi&c=red');
+  });
+
+  it('stays inside the folder the site is in', () => {
+    expect(makeLink('https://dog.example/some/folder/', { name: 'Mochi', collar: 'red' })).toBe('https://dog.example/some/folder/hi#n=Mochi&c=red');
+  });
+
+  it.each([
+    ['/hi', '/', true], ['/hi.html', '/', true], ['/hi/', '/', true], ['/', '/', false], ['/index.html', '/', false],
+    ['/folder/hi', '/folder/', true], ['/folder/hi.html', '/folder/', true], ['/folder/', '/folder/', false],
+    ['/hi', '/folder/', false], ['/folder/high', '/folder/', false], ['/folder/other/hi', '/folder/', false],
+  ])('knows a friend\'s page: %s in %s is %s', (path, base, friends) => {
+    expect(isFriendsPage(path, base)).toBe(friends);
   });
 
   it('leaves no character in it that a chat app could cut off or turn into bold text', () => {
-    const link = makeLink('https://dog.example', { name: "*_~(Ab)!'. ", collar: 'blue' });
+    const link = makeLink('https://dog.example/', { name: "*_~(Ab)!'. ", collar: 'blue' });
     expect(link.split('#')[1]).toMatch(/^n=[A-Za-z0-9%.-]+&c=blue$/);
   });
 
   it.each(['Mochi', '小 麻糬', 'A+B & C=D#1', '100%', "*_~(Ab)!'", '<b>Rex</b>', `${FAMILY}❤️${SCOTLAND}`, 'مشمش'])('brings the name back unchanged: %s', (name) => {
-    expect(readLink(new URL(makeLink('https://dog.example', { name, collar: 'green' })).hash)).toEqual({ name, collar: 'green' });
+    expect(readLink(new URL(makeLink('https://dog.example/', { name, collar: 'green' })).hash)).toEqual({ name, collar: 'green' });
   });
 
   it.each([
