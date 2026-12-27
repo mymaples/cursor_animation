@@ -22,6 +22,12 @@ export interface AnimalConfig {
   rest: { sit: number; yawn: number; sleep: number; wake: number };
   /** Seconds the reaction to a click lasts */
   happyFor: number;
+  /** Seconds it takes to pick up a ball or put it down, the longest it carries one, and how long it eats a treat */
+  pickFor: number;
+  carryFor: number;
+  eatFor: number;
+  /** Along the ground from its feet to its mouth, when the head is down */
+  reach: number;
   /** Clickable area: an ellipse whose centre is `up` above the feet */
   hit: { rx: number; ry: number; up: number };
   /** Height of the nose above the feet, so it stops with the cursor in front of its face */
@@ -32,7 +38,21 @@ export interface AnimalConfig {
   stride: number;
 }
 
-export type State = 'run' | 'stand' | 'sit' | 'sleep' | 'wake' | 'happy';
+export type State = 'run' | 'stand' | 'sit' | 'sleep' | 'wake' | 'happy'
+  /** Running to a toy, picking up the ball, bringing it to the cursor, putting it down there, eating a treat */
+  | 'fetch' | 'pick' | 'carry' | 'give' | 'eat';
+
+/** What the toys on the lawn ask of the dog: go to a ball or a treat, or bring the ball it holds to the cursor. */
+export interface Errand {
+  kind: 'ball' | 'treat' | 'bring';
+  /** Where the toy lies, or is going to land */
+  spot: Point;
+  /** It has landed */
+  ready: boolean;
+}
+
+/** Where to stand, and which way to face, for its mouth to reach a spot. */
+export interface Place extends Point { yaw: number; spot: Point }
 
 export interface Dog {
   /** The point on the ground under the middle of the body */
@@ -47,4 +67,6 @@ export interface Dog {
   turning: boolean;
   /** Which way it will face once it arrives: 1 means it stops to the left of the cursor */
   side: Side;
+  /** Where it is going to stand for the toy it is after */
+  place: Place | null;
 }

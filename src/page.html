@@ -2,19 +2,26 @@
     <h1><span class="friend">Meet </span><bdi class="name"></bdi><span class="friend">!</span></h1>
     <p class="friend">A friend sent you this dog.</p>
   </header>
-  <main id="lawn" tabindex="0" aria-label="Play area. Use the arrow keys to move and P to pet.">
+  <main id="lawn" tabindex="0" aria-label="Play area. Use the arrow keys to move, Enter to throw the ball or drop a treat, and P to pet.">
     <div id="dog"></div>
     <div id="marker" hidden></div>
   </main>
   <div id="controls">
     <div id="notes">
       <p id="hint"><span class="mouse">Move your cursor.</span><span class="touch">Drag your finger.</span> <bdi class="name"></bdi> will follow.</p>
+      <p id="play-hint" hidden><span class="mouse">Click</span><span class="touch">Tap</span> the grass to throw the ball.</p>
       <p id="status" role="status"></p>
     </div>
     <div id="buttons">
-      <button type="button" id="rename" class="mine">Name</button>
-      <button type="button" id="own" class="friend main"></button>
-      <button type="button" id="share">Share</button>
+      <div id="toys" role="group" aria-label="Toys">
+        <button type="button" id="ball" aria-label="Ball" title="Ball" aria-pressed="true"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" fill="var(--collar)"/><path d="M4.5 6.7C10 9 19 9.5 24.6 8.3A12 12 0 0 1 25.9 15.6C19 17 8.5 16.3 2.1 13A12 12 0 0 1 4.5 6.7Z" fill="#fff6e8"/><ellipse cx="9.5" cy="6.5" rx="3" ry="1.8" fill="#fff" opacity=".55" transform="rotate(-35 9.5 6.5)"/></svg></button>
+        <button type="button" id="treat" aria-label="Treat" title="Treat" aria-pressed="false"><svg viewBox="0 0 28 28" aria-hidden="true"><g transform="rotate(-32 14 14)"><path d="M8.5 11H19.5A4 4 0 1 1 24.8 14A4 4 0 1 1 19.5 17H8.5A4 4 0 1 1 3.2 14A4 4 0 1 1 8.5 11Z" fill="#d9954f" stroke="#a8662b" stroke-width="1.5" stroke-linejoin="round"/></g></svg></button>
+      </div>
+      <div id="dog-buttons">
+        <button type="button" id="rename" class="mine">Name</button>
+        <button type="button" id="own" class="friend main"></button>
+        <button type="button" id="share">Share</button>
+      </div>
     </div>
     <form id="naming" class="card" tabindex="-1" aria-label="Name and collar" hidden>
       <label class="field">Name<input id="name-field" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"></label>

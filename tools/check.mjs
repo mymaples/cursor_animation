@@ -26,6 +26,9 @@ async function open(options, path = '', before) {
 const sitting = (page) => page.waitForFunction(() => dbg.dog.state === 'sit' && !dbg.dog.turning && dbg.dog.vx === 0 && dbg.dog.vy === 0, null, { timeout: 8000 });
 const dog = (page) => page.evaluate(() => ({ ...dbg.dog }));
 const onLawn = (page) => page.evaluate(() => { const { dog: d, lawn: l } = dbg; return d.x >= l.left && d.x <= l.right && d.y >= l.top && d.y <= l.bottom; });
+const toys = (page) => page.evaluate(() => dbg.toys);
+/** Waits until the ball has been brought back. */
+const back = (page) => page.waitForFunction(() => dbg.toys.ball?.phase === 'dropped', null, { timeout: 8000 });
 const DESKTOP = { viewport: { width: 1440, height: 900 } };
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true };
 
@@ -119,7 +122,9 @@ async function petting() {
   const at = await dog(page);
   await page.mouse.click(at.x + 110, at.y - 40);
   await page.waitForTimeout(80);
-  report((await dog(page)).state !== 'happy', 'click: next to the dog does not pet it');
+  report((await dog(page)).state !== 'happy' && (await toys(page)).ball?.phase === 'thrown', 'click: next to the dog throws the ball and does not pet it');
+  await back(page);
+  await sitting(page);
   await page.keyboard.press('p');
   await page.waitForTimeout(80);
   report((await dog(page)).state === 'happy', 'keyboard: P pets the dog');
@@ -132,6 +137,100 @@ async function tap() {
   await page.touchscreen.tap(d.x, d.y - 28);
   await page.waitForTimeout(100);
   report((await dog(page)).state === 'happy', 'touch: tapping the dog pets it');
+}
+
+async function ball() {
+  const page = await open(DESKTOP);
+  const hint = page.locator('#play-hint');
+  report(!await hint.isVisible(), 'ball: its hint waits for the first chase');
+  await page.mouse.move(400, 450);
+  await sitting(page);
+  await page.waitForTimeout(100);
+  report(await hint.isVisible() && /^Click the grass to throw the ball\.$/.test((await hint.innerText()).trim()), 'ball: the hint says how to throw it', await hint.innerText());
+  await page.screenshot({ path: 'tools/out/hint.png' });
+  await page.mouse.click(400, 450);
+  await page.waitForTimeout(150);
+  const one = await toys(page);
+  report(one.ball?.phase === 'thrown' && (await dog(page)).state === 'fetch' && await page.locator('.toy canvas').count() === 1, 'ball: a click throws it and the dog goes after it');
+  await page.mouse.click(400, 450);
+  await page.waitForTimeout(700);
+  report((await toys(page)).count === one.count && !await hint.isVisible(), 'ball: one at a time, and the hint is gone');
+  await page.waitForFunction(() => dbg.dog.state === 'carry', null, { timeout: 8000 });
+  await page.waitForTimeout(50);
+  report(await page.locator('.toy').count() === 0, 'ball: not on the grass while the dog has it');
+  await page.mouse.move(1100, 300);
+  await back(page);
+  const { to } = (await toys(page)).ball;
+  report(Math.hypot(to.x - 1100, to.y - 300) < 110, 'ball: brought to where the cursor is now', `${Math.round(Math.hypot(to.x - 1100, to.y - 300))} px away`);
+  await page.waitForFunction(() => !dbg.toys.ball && !document.querySelector('.toy'), null, { timeout: 5000 });
+  await button(page, 'Ball').click();
+  await page.waitForTimeout(60);
+  report((await toys(page)).ball?.phase === 'thrown', 'ball: the button throws one too');
+  await back(page);
+  report(await onLawn(page), 'ball: the dog is still on the lawn');
+}
+
+async function treats() {
+  const page = await open(DESKTOP);
+  await page.mouse.move(700, 400);
+  await sitting(page);
+  await button(page, 'Treat').click();
+  const pressed = await button(page, 'Treat').getAttribute('aria-pressed') + await button(page, 'Ball').getAttribute('aria-pressed');
+  report((await toys(page)).treats.length === 1 && pressed === 'truefalse', 'treat: the button drops one and selects treats');
+  await page.waitForFunction(() => !dbg.toys.treats.length && dbg.dog.state === 'sit', null, { timeout: 8000 });
+  for (const [x, y] of [[1300, 200], [0, 0], [1439, 700], [100, 780], [900, 500]]) await page.mouse.click(x, y);
+  await page.waitForTimeout(40);
+  const five = await toys(page);
+  await page.mouse.click(600, 600);
+  await page.waitForTimeout(40);
+  const shaking = await page.evaluate(() => document.querySelector('#treat svg').getAnimations().length);
+  report(five.treats.length === 5 && (await toys(page)).count === five.count && shaking === 1, 'treat: five at most, then the button shakes', `${five.treats.length} on the lawn`);
+  await button(page, 'Name').click();
+  await page.waitForTimeout(100);
+  report(await page.evaluate(() => dbg.toys.treats.every((t) => t.to.y <= dbg.lawn.bottom)), 'treat: none is hidden behind the name panel');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !dbg.toys.treats.length, null, { timeout: 20000 });
+  await sitting(page);
+  report(await page.locator('.toy').count() === 0 && await onLawn(page), 'treat: all are eaten, corners included, and then the dog rests');
+}
+
+async function toysByTouch() {
+  const page = await open(PHONE);
+  await sitting(page);
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  await send('touchStart', 100, 250);
+  for (let i = 1; i <= 8; i++) { await send('touchMove', 100 + i * 10, 250); await page.waitForTimeout(10); }
+  await send('touchEnd');
+  await send('touchStart', 300, 600);
+  await page.waitForTimeout(400);
+  await send('touchEnd');
+  await page.waitForTimeout(60);
+  report((await toys(page)).count === 0, 'touch: dragging and holding use no toy');
+  await sitting(page);
+  await page.touchscreen.tap(80, 250);
+  await page.waitForTimeout(60);
+  report((await toys(page)).ball?.phase === 'thrown', 'touch: a tap throws the ball');
+  await back(page);
+  const { to } = (await toys(page)).ball;
+  report(Math.hypot(to.x - 80, to.y - 250) < 90, 'touch: it comes back to the tapped place', `${Math.round(Math.hypot(to.x - 80, to.y - 250))} px away`);
+  await page.screenshot({ path: 'tools/out/phone-ball.png' });
+}
+
+async function toysByKeys() {
+  const page = await open(DESKTOP);
+  await sitting(page);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(60);
+  report((await toys(page)).ball?.phase === 'thrown' && await page.locator('#marker').isVisible(), 'keyboard: Enter throws the ball from the marker');
+  await page.keyboard.press('p');
+  await page.waitForTimeout(80);
+  report((await dog(page)).state === 'fetch' && await page.locator('.heart').count() === 5, 'keyboard: petting a busy dog shows hearts and does not stop it');
+  await back(page);
+  for (const key of ['Tab', 'Tab', 'Enter', 'Shift+Tab', 'Shift+Tab', 'Space']) await page.keyboard.press(key);
+  await page.waitForTimeout(60);
+  report((await toys(page)).treats.length === 2, 'keyboard: the Treat button and then Space each drop a treat', `${(await toys(page)).treats.length}`);
 }
 
 async function sleeping() {
@@ -329,7 +428,7 @@ async function fits() {
 async function keysOnly() {
   const page = await open(WITH_CLIPBOARD);
   const press = async (...keys) => { for (const key of keys) await page.keyboard.press(key); };
-  await press('Tab', 'Tab', 'Enter');
+  await press('Tab', 'Tab', 'Tab', 'Tab', 'Enter'); // the lawn, Ball, Treat, Name
   await page.keyboard.type('Pip');
   await press('Tab', 'ArrowRight', 'Tab', 'Enter');
   report(await label(page) === 'Pip, a corgi with a pink collar', 'keyboard: names the dog and picks a collar', await label(page));
@@ -350,6 +449,8 @@ async function flat() {
   await button(page, 'Done').click();
   await button(page, 'Share').click();
   report(await heading(page) === 'Rex' && await page.evaluate(() => copied) === `${URL}hi#n=Rex&c=green`, 'no WebGL 2: naming and sharing still work');
+  await page.mouse.click(500, 300);
+  report(!await page.locator('#toys').isVisible() && !await page.locator('#play-hint').isVisible(), 'no WebGL 2: no toys without a dog to play with');
 }
 
 async function composing() {
@@ -379,20 +480,25 @@ async function panel() {
 async function smoothness(name, options, slowdown, target) {
   const page = await open(options);
   if (slowdown > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: slowdown });
-  const gaps = await page.evaluate(() => new Promise((done) => {
-    const el = document.getElementById('lawn'), out = [], t0 = performance.now(); let last = t0;
-    const tick = (now) => {
-      out.push(now - last); last = now;
-      const t = (now - t0) / 1000;
-      el.dispatchEvent(new PointerEvent('pointermove', { clientX: innerWidth * (0.5 + 0.45 * Math.sin(t * 1.7)), clientY: innerHeight * (0.5 + 0.45 * Math.cos(t * 2.3)), isPrimary: true, bubbles: true }));
-      if (t < 8) requestAnimationFrame(tick); else done(out.slice(30));
-    };
-    requestAnimationFrame(tick);
-  }));
-  const fps = 1000 / (gaps.reduce((a, b) => a + b) / gaps.length);
-  const slow = gaps.filter((g) => g > 25).length;
-  const sharp = await page.evaluate(() => dbg.drawing.sharpness);
-  report(fps >= target, `smooth: ${name}`, `${fps.toFixed(1)} fps, ${slow} of ${gaps.length} frames late, sharpness ${sharp}`);
+  for (const [part, seconds] of [['chase', 8], ['ball and treats', 5]]) {
+    const { gaps, most } = await page.evaluate(({ part, seconds }) => new Promise((done) => {
+      const el = document.getElementById('lawn'), out = [], t0 = performance.now(); let last = t0, most = 0, next = 0, n = 0;
+      const tick = (now) => {
+        out.push(now - last); last = now;
+        const t = (now - t0) / 1000;
+        const at = { clientX: innerWidth * (0.5 + 0.45 * Math.sin(t * 1.7)), clientY: innerHeight * (0.5 + 0.45 * Math.cos(t * 2.3)), isPrimary: true, bubbles: true };
+        el.dispatchEvent(new PointerEvent('pointermove', at));
+        if (part !== 'chase' && t > next) { document.getElementById(n++ % 2 ? 'ball' : 'treat').click(); next = t + 0.25; }
+        most = Math.max(most, document.querySelectorAll('.toy').length);
+        if (t < seconds) requestAnimationFrame(tick); else done({ gaps: out.slice(30), most });
+      };
+      requestAnimationFrame(tick);
+    }), { part, seconds });
+    const fps = 1000 / (gaps.reduce((a, b) => a + b) / gaps.length);
+    const slow = gaps.filter((g) => g > 25).length;
+    const sharp = await page.evaluate(() => dbg.drawing.sharpness);
+    report(fps >= target && (part === 'chase' || most >= 5), `smooth: ${name}, ${part}`, `${fps.toFixed(1)} fps, ${slow} of ${gaps.length} frames late, sharpness ${sharp}${most ? `, up to ${most} toys` : ''}`);
+  }
   // Draw many times in a row and wait for the graphics card to finish
   const card = await page.evaluate(() => {
     const canvas = document.querySelector('#dog canvas'), gl = canvas.getContext('webgl2'), px = new Uint8Array(4);
@@ -414,7 +520,7 @@ const run = async (f) => {
 };
 // The clipboard is shared by all pages, so the checks that use it take turns
 const clipboard = async () => { for (const f of [naming, blocked, keysOnly]) await run(f); };
-await Promise.all([clipboard(), ...[mouse, turning, keyboard, touch, panel, petting, tap, sleeping, friend, sheet, fits, flat, composing].map(run)]);
+await Promise.all([clipboard(), ...[mouse, turning, keyboard, touch, panel, petting, ball, treats, toysByTouch, toysByKeys, tap, sleeping, friend, sheet, fits, flat, composing].map(run)]);
 for (const c of browser.contexts()) await c.close();
 await run(async function smooth() {
   await smoothness('desktop', DESKTOP, 1, 59);

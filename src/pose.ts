@@ -1,10 +1,16 @@
 import type { AnimalConfig, Dog, Point } from './types';
 import { turnBetween } from './view';
 
-type Vec = [number, number, number];
+export type Vec = [number, number, number];
 
 /** Number of rounded limbs passed to the shader. The order is set in pose() and read in the animal's art. */
 export const LIMBS = 13;
+/** Radius of the ball, in art units. */
+export const BALL = 9.5;
+/** The middle of a ball in its mouth, in the head's own directions: forward, up, sideways. */
+const HOLD: Vec = [27, -16, 0];
+/** Seconds to lower the head to the grass. */
+const DIP = 0.14;
 
 /**
  * Everything the shader needs. Positions are in art units around the point on the ground under the dog:
@@ -22,21 +28,28 @@ export interface Pose {
   blink: number;
   /** 0 normal eyes, 1 smiling eyes */
   joy: number;
-  /** 0 mouth closed, 1 the middle of a yawn */
+  /** How far the mouth is open: 0 closed, 1 the middle of a yawn */
   yawn: number;
   /** 0 mouth closed, 1 tongue out */
   pant: number;
+  /** The ball it is picking up or carrying: x, y, z and radius, which is 0 without a ball. The stripe runs round this direction. */
+  ball: Float32Array; stripe: Float32Array;
+  /** Where the middle of a ball in its mouth would be */
+  mouthAt: Vec;
 }
+
+/** A ball it has or is just picking up: where it lay, around the point under the dog, and the direction its stripe runs round. */
+export interface Held { at: Vec; stripe: Vec }
 
 /** What the pose has to remember from one frame to the next. */
 export interface PoseMemory {
   time: number; phase: number; sit: number; yaw: number; lean: number;
   lookYaw: number; lookUp: number; ears: number; earSpeed: number; wag: number; pant: number;
-  sleep: number; joy: number; roll: number;
+  sleep: number; joy: number; roll: number; dip: number; hold: number;
 }
 export const newMemory = (): PoseMemory => ({
   time: 0, phase: 0, sit: 0, yaw: 0, lean: 0, lookYaw: 0, lookUp: 0, ears: 0, earSpeed: 0, wag: 0, pant: 0,
-  sleep: 0, joy: 0, roll: 0,
+  sleep: 0, joy: 0, roll: 0, dip: 0, hold: 0,
 });
 
 /** Seconds a yawn lasts. */
@@ -64,7 +77,7 @@ export function paw(phase: number, duty: number, stride: number): { along: numbe
   return { along: stride * (ease(t) - 0.5), up: Math.sin(t * Math.PI) };
 }
 
-export function pose(m: PoseMemory, dog: Dog, cursor: Point | null, dt: number, cfg: AnimalConfig, k: number): Pose {
+export function pose(m: PoseMemory, dog: Dog, cursor: Point | null, dt: number, cfg: AnimalConfig, k: number, held: Held | null = null): Pose {
   m.time += dt;
   const turned = turnBetween(m.yaw, dog.yaw);
   m.yaw = dog.yaw;
@@ -78,7 +91,15 @@ export function pose(m: PoseMemory, dog: Dog, cursor: Point | null, dt: number, 
   m.sit = clamp(m.sit + (LYING_OR_SITTING.has(dog.state) ? dt / 0.28 : -dt / 0.12), 0, 1);
   m.sleep = clamp(m.sleep + (dog.state === 'sleep' ? dt / 0.9 : -dt / cfg.rest.wake), 0, 1);
   const happy = dog.state === 'happy';
-  m.joy = mix(m.joy, happy ? 1 : 0, toward(happy ? 30 : 9, dt));
+  // Toys: the head goes down to pick up, put down and eat. While it chews, the head comes up a little and the eyes smile.
+  const eating = dog.state === 'eat', chewing = eating && dog.time > 0.36;
+  const low = chewing ? 0.45 : eating || dog.state === 'give' || (dog.state === 'pick' && dog.time < cfg.pickFor * 0.65) ? 1 : 0;
+  m.dip += clamp(low - m.dip, -dt / (DIP * 1.6), dt / DIP);
+  const dip = ease(clamp(m.dip, 0, 1));
+  m.hold = !held ? 0 : dog.state === 'pick' ? clamp((dog.time / cfg.pickFor - 0.4) / 0.25, 0, 1) : 1;
+  const chew = chewing ? 0.16 * (1 - Math.cos((dog.time - 0.36) * 24)) * clamp((cfg.eatFor - dog.time) * 8, 0, 1) : 0;
+  const glad = happy || chewing;
+  m.joy = mix(m.joy, glad ? 1 : 0, toward(happy ? 30 : 9, dt));
   m.lean = mix(m.lean, clamp(turnRate * 0.035, -0.3, 0.3) * fast, toward(10, dt));
   const sit = ease(m.sit), sleep = ease(m.sleep);
   const yawned = dog.state === 'sit' ? dog.time - cfg.rest.yawn : -1;
@@ -88,7 +109,8 @@ export function pose(m: PoseMemory, dog: Dog, cursor: Point | null, dt: number, 
   // Steps are counted by distance covered, so a paw on the ground stays where it landed
   const duty = mix(DUTY[0], DUTY[1], fast);
   const stride = mix(12, cfg.stride, fast) * moving;
-  m.phase = (m.phase + (speed * dt) / Math.max(stride / duty, 10)) % 1;
+  const back = dog.state === 'fetch' && dog.vx * Math.cos(dog.yaw) + dog.vy * 1.25 * Math.sin(dog.yaw) < 0; // shuffling into place
+  m.phase = (m.phase + ((back ? -speed : speed) * dt) / Math.max(stride / duty, 10)) % 1;
   const beat = m.phase * Math.PI * 2;
   const trotBob = moving * (1 - gallop) * 1.5 * (1 - Math.cos(beat * 2));
   const bob = (shift: number) => trotBob + moving * gallop * 5.5 * (0.5 + Math.sin(beat + shift));
@@ -108,8 +130,8 @@ export function pose(m: PoseMemory, dog: Dog, cursor: Point | null, dt: number, 
   const wag = Math.sin(m.wag) * mix(6, 4, fast) * (1 - sleep) * (1 + m.joy * 0.5);
   const sway = Math.sin(m.wag) * 4 * m.joy; // the whole back end wags
   const rump = at([-26 - stretch, 33 + bob(2.6)], [-17, 19], [-21, 15 + breath]);
-  const chest = at([14 + stretch, 34 + bob(0) + breath], [9, 43 + breath], [13, 16 + breath]);
-  const neck = at([18 + 4 * gallop, 31 - 7 * gallop], [11, 31], [25, 5 - breath]);
+  const chest = at([14 + stretch + 3 * dip, 34 + bob(0) + breath - 8 * dip], [9, 43 + breath], [13, 16 + breath]);
+  const neck = at([18 + 4 * gallop + 1 * dip, 31 - 7 * gallop - 26 * dip], [11, 31], [25, 5 - breath]);
   const headAt = put(chest[0] + neck[0], chest[1] + neck[1], 0);
 
   // Look at the cursor, with the face turned a little towards the viewer. At full speed look where it is going.
@@ -126,11 +148,13 @@ export function pose(m: PoseMemory, dog: Dog, cursor: Point | null, dt: number, 
   }
   if (happy) { lookYaw = turnBetween(dog.yaw, Math.PI / 2) * 0.6; lookUp = 0.3; }
   if (dog.state === 'sleep') { lookYaw = clamp(turnBetween(dog.yaw, Math.PI / 2) * 0.3, -0.35, 0.35); lookUp = 0; }
+  lookYaw *= 1 - dip;
+  lookUp = mix(lookUp, -0.35, dip);
   // Now and then it tilts its head, first one way and then the other
   const tilting = dog.state === 'sit' && dog.time < cfg.rest.yawn && m.time % 5.3 > 3.6;
   m.roll = mix(m.roll, tilting ? (m.time % 10.6 > 5.3 ? 0.3 : -0.3) : 0, toward(9, dt));
   m.lookYaw = mix(m.lookYaw, lookYaw + clamp(turnRate * 0.05, -0.5, 0.5), toward(11, dt));
-  m.lookUp = mix(m.lookUp, lookUp + 0.4 * yawn + 0.22 * Math.min(0, sin) * fast + 0.08 * gallop * Math.sin(beat + 1), toward(11, dt));
+  m.lookUp = mix(m.lookUp, lookUp + 0.4 * yawn + 0.22 * Math.min(0, sin) * fast + 0.08 * gallop * Math.sin(beat + 1), toward(dip > 0 ? 24 : 11, dt));
   const hy = dog.yaw + m.lookYaw, cp = Math.cos(m.lookUp);
   const headF: Vec = [Math.cos(hy) * cp, Math.sin(m.lookUp), Math.sin(hy) * cp];
   const level: Vec = [-Math.sin(hy), 0, Math.cos(hy)];
@@ -140,9 +164,10 @@ export function pose(m: PoseMemory, dog: Dog, cursor: Point | null, dt: number, 
   // Ears trail behind on a small spring
   m.earSpeed += ((13 * fast + (trotBob - 1.5) * moving + 5 * gallop * Math.sin(beat + 2.4) - m.ears) * 240 - m.earSpeed * 15) * dt;
   m.ears = clamp(m.ears + m.earSpeed * dt, -8, 24);
-  m.wag += dt * (happy ? 38 : mix(13, 24, fast));
-  const panting = fast > 0.35 || happy;
-  m.pant = mix(m.pant, panting ? 1 : 0, toward(panting ? 8 : 1.6, dt));
+  m.wag += dt * (happy ? 38 : glad || held ? 28 : mix(13, 24, fast));
+  const full = !!held || eating; // no room for the tongue
+  const panting = !full && (fast > 0.35 || happy);
+  m.pant = mix(m.pant, panting ? 1 : 0, toward(panting ? 8 : full ? 22 : 1.6, dt));
 
   const a = new Float32Array(LIMBS * 4), b = new Float32Array(LIMBS * 4);
   let i = 0;
@@ -150,7 +175,7 @@ export function pose(m: PoseMemory, dog: Dog, cursor: Point | null, dt: number, 
 
   // 0 body, 1 neck, 2 tail
   limb(put(rump[0], rump[1], sway), 19.5 - 3 * sleep, put(chest[0], chest[1], 0), 18.5 - 2 * sleep);
-  limb(put(chest[0] + 5, chest[1] + mix(5, 0, sleep), 0), 15, put(chest[0] + neck[0] - 5, chest[1] + neck[1] - mix(10, 4, sleep), 0), 14.5);
+  limb(put(chest[0] + 5, chest[1] + mix(5, 0, sleep), 0), 15, put(chest[0] + neck[0] - 5, chest[1] + neck[1] - mix(10, 4, Math.max(sleep, dip)), 0), 14.5);
   const tail = at([-16, 7], [-15, -3], [-16, 6]);
   limb(put(rump[0] + tail[0], rump[1] + tail[1], sway + wag * 0.3), 6.5, put(rump[0] + tail[0] - 7, rump[1] + tail[1] + 6, sway + wag), 5);
   // 3, 4 haunches
@@ -179,14 +204,22 @@ export function pose(m: PoseMemory, dog: Dog, cursor: Point | null, dt: number, 
   const length = Math.hypot(...along);
   const bodyF = along.map((v) => v / length) as Vec;
   const bodyS: Vec = [-sin, 0, cos];
+  const headU = cross(headS, headF);
+  const inHead = (v: Vec): Vec => [0, 1, 2].map((n) => headF[n] * v[0] + headU[n] * v[1] + headS[n] * v[2]) as Vec;
+  const mouthAt = inHead(HOLD).map((v, n) => v + headAt[n]) as Vec;
+  const grip = ease(m.hold);
+  const stripe = held ? inHead([0.35, 0.8, 0.48]).map((v, n) => mix(held.stripe[n], v, grip)) : [0, 1, 0];
   return {
     a, b,
-    head: new Float32Array([...headF, ...cross(headS, headF), ...headS]), headAt,
+    head: new Float32Array([...headF, ...headU, ...headS]), headAt,
     body: new Float32Array([...bodyF, ...cross(bodyS, bodyF), ...bodyS]), bodyAt: backAt.map((v, n) => (v + frontAt[n]) / 2) as Vec,
     ears: [m.ears, Math.max(0, m.ears) * 0.45],
     blink: Math.max(sleep, Math.min(1, yawn * 1.8), m.time % 3.7 < 0.13 ? 1 : 0),
     joy: m.joy,
-    yawn,
+    yawn: Math.max(yawn, chew, m.hold * 0.3),
     pant: m.pant,
+    ball: new Float32Array(held ? [...held.at.map((v, n) => mix(v, mouthAt[n], grip)), BALL] : [0, 0, 0, 0]),
+    stripe: new Float32Array(stripe.map((v) => v / (Math.hypot(...stripe) || 1))),
+    mouthAt,
   };
 }
