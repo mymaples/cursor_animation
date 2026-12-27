@@ -1,0 +1,28 @@
+<header id="tag">
+    <h1><span class="friend">Meet </span><bdi class="name"></bdi><span class="friend">!</span></h1>
+    <p class="friend">A friend sent you this dog.</p>
+  </header>
+  <main id="lawn" tabindex="0" aria-label="Play area. Use the arrow keys to move and P to pet.">
+    <div id="dog"></div>
+    <div id="marker" hidden></div>
+  </main>
+  <div id="controls">
+    <div id="notes">
+      <p id="hint"><span class="mouse">Move your cursor.</span><span class="touch">Drag your finger.</span> <bdi class="name"></bdi> will follow.</p>
+      <p id="status" role="status"></p>
+    </div>
+    <div id="buttons">
+      <button type="button" id="rename" class="mine">Name</button>
+      <button type="button" id="own" class="friend main"></button>
+      <button type="button" id="share">Share</button>
+    </div>
+    <form id="naming" class="card" tabindex="-1" aria-label="Name and collar" hidden>
+      <label class="field">Name<input id="name-field" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"></label>
+      <fieldset id="collars"><legend>Collar</legend></fieldset>
+      <button class="main">Done</button>
+    </form>
+    <form id="link" class="card" hidden>
+      <label class="field">Copy this link<input id="link-field" type="text" readonly></label>
+      <button class="main">Done</button>
+    </form>
+  </div>
